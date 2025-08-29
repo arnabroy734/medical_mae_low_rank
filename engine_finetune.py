@@ -135,7 +135,7 @@ def evaluate(data_loader, model, device):
     # gather the stats from all processes
     metric_logger.synchronize_between_processes()
     print('* Acc@1 {top1.global_avg:.3f} Acc@5 {top5.global_avg:.3f} loss {losses.global_avg:.3f}'
-          .format(top1=metric_logger.acc1, top5=metric_logger.acc5, losses=metric_logger.loss))
+        .format(top1=metric_logger.acc1, top5=metric_logger.acc5, losses=metric_logger.loss))
 
     return {k: meter.global_avg for k, meter in metric_logger.meters.items()}
 
@@ -186,6 +186,7 @@ def evaluate_chestxray(data_loader, model, device, args):
     model.eval()
     outputs = []
     targets = []
+
     for batch in metric_logger.log_every(data_loader, 10, header):
         images = batch[0]
         target = batch[-1]
@@ -193,9 +194,9 @@ def evaluate_chestxray(data_loader, model, device, args):
         target = target.to(device, non_blocking=True)
 
         # compute output
-        with torch.cuda.amp.autocast():
-            output = model(images)
-            loss = criterion(output, target)
+        # with torch.cuda.amp.autocast():
+        output = model(images)
+        loss = criterion(output, target)
 
 
         if args.dataset == 'covidx':
@@ -210,7 +211,7 @@ def evaluate_chestxray(data_loader, model, device, args):
 
         if args.dataset == 'covidx':
             batch_size = images.shape[0]
-            metric_logger.meters['acc1'].update(acc1.item(), n=batch_size)
+            # metric_logger.meters['acc1'].update(acc1.item(), n=batch_size)
         # metric_logger.meters['acc5'].update(acc5.item(), n=batch_size)
     # gather the stats from all processes
     # print(len(outputs), outputs[0].shape)
@@ -252,7 +253,7 @@ def evaluate_chestxray(data_loader, model, device, args):
         targets = torch.cat(targets, dim=0).cpu().numpy()
     else:
         raise NotImplementedError
-    # print(targets.shape)
+    print(targets.shape)
 
     print(targets.shape, outputs.shape)
     np.save(args.log_dir + '/' + 'y_gt.npy', targets)
@@ -260,10 +261,10 @@ def evaluate_chestxray(data_loader, model, device, args):
     auc_each_class = computeAUROC(targets, outputs, num_classes)
     auc_each_class_array = np.array(auc_each_class)
     missing_classes_index = np.where(auc_each_class_array == 0)[0]
-    # print(missing_classes_index)
+    print(missing_classes_index)
     if missing_classes_index.shape[0] > 0:
         print('There are classes that not be predicted during testing,'
-              ' the indexes are:', missing_classes_index)
+            ' the indexes are:', missing_classes_index)
 
     auc_avg = np.average(auc_each_class_array[auc_each_class_array != 0])
     metric_logger.synchronize_between_processes()

@@ -10,7 +10,7 @@ import cv2
 import torch
 import torchvision.transforms as transforms
 import pandas as pd
-import medpy.io
+# import medpy.io
 
 NORMALIZATION_STATISTICS = {"self_learning_cubes_32": [[0.11303308354465243, 0.12595135887180803]],
                             "self_learning_cubes_64": [[0.11317437834743148, 0.12611378817031038]],
@@ -177,8 +177,8 @@ from torch.utils.data import Dataset
 # --------------------------------------------Downstream ChestX-ray14-------------------------------------------
 class ChestX_ray14(Dataset):
     def __init__(self, data_dir, file, augment,
-                 num_class=14, img_depth=3, heatmap_path=None,
-                 pretraining=False):
+                num_class=14, img_depth=3, heatmap_path=None,
+                pretraining=False):
         self.img_list = []
         self.img_label = []
 
@@ -232,7 +232,6 @@ class ChestX_ray14(Dataset):
                 label = -1
             return [img, heatmap], label
 
-
 class Covidx(torch.utils.data.Dataset):
     def __init__(self, data_dir, phase, transform):
         self.data_dir = data_dir
@@ -270,50 +269,48 @@ class Covidx(torch.utils.data.Dataset):
         label = torch.tensor(label, dtype=torch.long)
         return image, label
 
+# class Node21(torch.utils.data.Dataset):
+#     def __init__(self, data_dir, phase, transform):
+#         self.data_dir = data_dir
+#         self.phase = phase
 
-class Node21(torch.utils.data.Dataset):
-    def __init__(self, data_dir, phase, transform):
-        self.data_dir = data_dir
-        self.phase = phase
+#         if phase == 'train':
+#             with open(os.path.join(data_dir, 'train_mae.txt')) as f:
+#                 fnames = f.readlines()
+#         elif phase == 'test':
+#             with open(os.path.join(data_dir, 'test_mae.txt')) as f:
+#                 fnames = f.readlines()
+#         fnames = [fname.strip() for fname in fnames]
 
-        if phase == 'train':
-            with open(os.path.join(data_dir, 'train_mae.txt')) as f:
-                fnames = f.readlines()
-        elif phase == 'test':
-            with open(os.path.join(data_dir, 'test_mae.txt')) as f:
-                fnames = f.readlines()
-        fnames = [fname.strip() for fname in fnames]
+#         self.datalist = list()
+#         for line in fnames:
+#             fname, label = line.split(' ')
+#             self.datalist.append((os.path.join(data_dir, 'images', fname), int(label)))
+#         # metadata = pd.read_csv(os.path.join(data_dir, 'metadata.csv'))
+#         # self.datalist = list()
+#         # for i in range(len(metadata)):
+#         #     fname = metadata.loc[i, 'img_name']
+#         #     if fname in fnames:
+#         #         label = metadata.loc[i, 'label']
+#         #         self.datalist.append((os.path.join(data_dir, 'images', fname), label))
 
-        self.datalist = list()
-        for line in fnames:
-            fname, label = line.split(' ')
-            self.datalist.append((os.path.join(data_dir, 'images', fname), int(label)))
-        # metadata = pd.read_csv(os.path.join(data_dir, 'metadata.csv'))
-        # self.datalist = list()
-        # for i in range(len(metadata)):
-        #     fname = metadata.loc[i, 'img_name']
-        #     if fname in fnames:
-        #         label = metadata.loc[i, 'label']
-        #         self.datalist.append((os.path.join(data_dir, 'images', fname), label))
+#         # transforms
+#         self.transform = transform
 
-        # transforms
-        self.transform = transform
+#     def __len__(self):
+#         return len(self.datalist)
 
-    def __len__(self):
-        return len(self.datalist)
-
-    def __getitem__(self, index):
-        fpath, label = self.datalist[index]
-        image, _ = medpy.io.load(fpath)
-        image = image.astype(np.float)
-        image = (image - image.min()) / (image.max() - image.min())
-        image = (image * 255).astype(np.uint8)
-        image = image.transpose(1, 0)
-        image = Image.fromarray(image).convert('RGB')
-        image = self.transform(image)
-        label = torch.tensor([label], dtype=torch.float32)
-        return image, label
-
+#     def __getitem__(self, index):
+#         fpath, label = self.datalist[index]
+#         image, _ = medpy.io.load(fpath)
+#         image = image.astype(np.float)
+#         image = (image - image.min()) / (image.max() - image.min())
+#         image = (image * 255).astype(np.uint8)
+#         image = image.transpose(1, 0)
+#         image = Image.fromarray(image).convert('RGB')
+#         image = self.transform(image)
+#         label = torch.tensor([label], dtype=torch.float32)
+#         return image, label
 
 class CheXpert(Dataset):
     '''
@@ -327,22 +324,22 @@ class CheXpert(Dataset):
     '''
 
     def __init__(self,
-                 csv_path,
-                 image_root_path='',
-                 class_index=0,
-                 use_frontal=True,
-                 use_upsampling=True,
-                 flip_label=False,
-                 shuffle=True,
-                 seed=123,
-                 verbose=True,
-                 transform=None,
-                 upsampling_cols=['Cardiomegaly', 'Consolidation'],
-                 train_cols=['Cardiomegaly', 'Edema', 'Consolidation', 'Atelectasis', 'Pleural Effusion'],
-                 mode='train',
-                 heatmap_path=None,
-                 pretraining=False
-                 ):
+                csv_path,
+                image_root_path='',
+                class_index=0,
+                use_frontal=True,
+                use_upsampling=True,
+                flip_label=False,
+                shuffle=True,
+                seed=123,
+                verbose=True,
+                transform=None,
+                upsampling_cols=['Cardiomegaly', 'Consolidation'],
+                train_cols=['Cardiomegaly', 'Edema', 'Consolidation', 'Atelectasis', 'Pleural Effusion'],
+                mode='train',
+                heatmap_path=None,
+                pretraining=False
+                ):
 
         # load data from csv
         self.df = pd.read_csv(csv_path)

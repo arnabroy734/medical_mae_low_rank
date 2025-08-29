@@ -15,7 +15,7 @@ from torchvision import datasets, transforms
 
 from timm.data import create_transform
 from timm.data.constants import IMAGENET_DEFAULT_MEAN, IMAGENET_DEFAULT_STD
-from util.dataloader_med import RetinaDataset, Augmentation, Node21, ChestX_ray14, Covidx, CheXpert
+from util.dataloader_med import RetinaDataset, Augmentation, ChestX_ray14, Covidx, CheXpert #Node21
 from .custom_transforms import GaussianBlur
 import torch
 from .augment import new_data_aug_generator
@@ -77,7 +77,7 @@ def build_dataset_chest_xray(split, args):
             mode = 'valid'
         data_list = getattr(args, f'{split}_list')
         dataset = CheXpert(csv_path=data_list, image_root_path=args.data_path, use_upsampling=False,
-                             use_frontal=True, mode=mode, class_index=-1, transform=transform)
+                            use_frontal=True, mode=mode, class_index=-1, transform=transform)
     else:
         raise NotImplementedError
     print(dataset)

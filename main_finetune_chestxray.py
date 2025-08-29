@@ -25,8 +25,8 @@ import timm
 
 # assert timm.__version__ == "0.3.2" # version check
 from timm.models.layers import trunc_normal_
-# from timm.data.mixup import Mixup
-from util.mixup_multi_label import Mixup
+from timm.data.mixup import Mixup
+# from util.mixup_multi_label import Mixup
 from timm.loss import LabelSmoothingCrossEntropy, SoftTargetCrossEntropy
 from util.multi_label_loss import SoftTargetBinaryCrossEntropy
 
@@ -40,7 +40,7 @@ import models_vit
 
 from engine_finetune import train_one_epoch, evaluate_chestxray
 from util.sampler import RASampler
-from apex.optimizers import FusedAdam
+# from apex.optimizers import FusedAdam
 from libauc import losses
 from torchvision import models
 import timm.optim.optim_factory as optim_factory
@@ -183,7 +183,47 @@ def get_args_parser():
 
     parser.add_argument("--checkpoint_type", default=None, type=str)
 
+    parser.add_argument("--overparam", action='store_true', help="Enable overparameterization (default: False)")
+
+    parser.add_argument("--depth", type=int, default=1, help="Depth of overparam layer..")
+
+    parser.add_argument("--activation", type=str, default='linear', help="Type of activation to use in overparam layer ..")
+
+    parser.add_argument("--finetune_all", action='store_true', help="Whether to finetune all layers or only overparam layers ..")
+
     return parser
+
+def overparam_head(model: torch.nn.Module, args):
+    """
+    This method overparametises the 'head' of the model and freeze the rest of the parameters
+    """
+    in_dim = model.head.in_features
+    new_head = []
+    for _ in range(args.depth-1):
+        linear = torch.nn.Linear(in_features=in_dim, out_features=in_dim)
+        torch.nn.init.uniform_(linear.weight, a=-0.01, b=0.01) # near zero initialisation
+        new_head.append(linear)
+        if args.activation == 'relu':
+            new_head.append(torch.nn.ReLU())
+        elif args.activation == 'tanh':
+            new_head.append(torch.nn.Tanh())
+        elif args.activation == 'sigmoid':
+            new_head.append(torch.nn.Sigmoid())
+        else:
+            new_head.append(torch.nn.Identity())
+    new_head.append(model.head)
+    new_head = torch.nn.Sequential(*new_head)
+    model.head = new_head
+
+    if args.finetune_all:
+        for param in model.parameters():
+            param.requires_grad = True
+    else:
+        for name, param in model.named_parameters():
+            if 'head' in name:
+                param.requires_grad = True
+            else:
+                param.requires_grad = False
 
 
 def main(args):
@@ -202,7 +242,7 @@ def main(args):
     cudnn.benchmark = True
 
     dataset_train = build_dataset_chest_xray(split='train', args=args)
-    # dataset_val = build_dataset_chest_xray(split='val', args=args)
+    # dataset_test = build_dataset_chest_xray(split='val', args=args)
     dataset_test = build_dataset_chest_xray(split='test', args=args)
 
     if True:  # args.distributed:
@@ -220,8 +260,8 @@ def main(args):
         if args.dist_eval:
             if len(dataset_test) % num_tasks != 0:
                 print('Warning: Enabling distributed evaluation with an eval dataset not divisible by process number. '
-                      'This will slightly alter validation results as extra duplicate entries are added to achieve '
-                      'equal num of samples per-process.')
+                    'This will slightly alter validation results as extra duplicate entries are added to achieve '
+                    'equal num of samples per-process.')
             # sampler_val = torch.utils.data.DistributedSampler(
             #     dataset_val, num_replicas=num_tasks, rank=global_rank, shuffle=True)  # shuffle=True to reduce monitor bias
             sampler_test = torch.utils.data.DistributedSampler(
@@ -246,6 +286,8 @@ def main(args):
         num_workers=args.num_workers,
         pin_memory=args.pin_mem,
         drop_last=True,
+        prefetch_factor=10
+
     )
 
     data_loader_test = torch.utils.data.DataLoader(
@@ -253,7 +295,8 @@ def main(args):
         batch_size=args.batch_size,
         num_workers=args.num_workers,
         pin_memory=args.pin_mem,
-        drop_last=False
+        drop_last=False, 
+        prefetch_factor=10
     )
 
     mixup_fn = None
@@ -281,7 +324,7 @@ def main(args):
 
     if args.finetune and not args.eval:
         if 'vit' in args.model:
-            checkpoint = torch.load(args.finetune, map_location='cpu')
+            checkpoint = torch.load(args.finetune, map_location='cpu', weights_only=False)
 
             print("Load pre-trained checkpoint from: %s" % args.finetune)
             checkpoint_model = checkpoint['model']
@@ -314,7 +357,7 @@ def main(args):
             # manually initialize fc layer
             trunc_normal_(model.head.weight, std=2e-5)
         elif 'densenet' in args.model or 'resnet' in args.model:
-            checkpoint = torch.load(args.finetune, map_location='cpu')
+            checkpoint = torch.load(args.finetune, map_location='cpu', weights_only=False)
             print("Load pre-trained checkpoint from: %s" % args.finetune)
             if 'state_dict' in checkpoint.keys():
                 checkpoint_model = checkpoint['state_dict']
@@ -334,6 +377,10 @@ def main(args):
                 checkpoint_model = new_state_dict
             msg = model.load_state_dict(checkpoint_model, strict=False)
             print(msg)
+        
+        # overparam model building
+        if args.overparam and args.depth > 1:
+            overparam_head(model, args=args)
 
     model.to(device)
 
@@ -369,8 +416,8 @@ def main(args):
 
     if args.optimizer == 'adamw':
         optimizer = torch.optim.AdamW(param_groups, lr=args.lr)
-    elif args.optimizer == 'fusedlamb':
-        optimizer = FusedAdam(param_groups, lr=args.lr)
+    # elif args.optimizer == 'fusedlamb':
+    #     optimizer = FusedAdam(param_groups, lr=args.lr)
     loss_scaler = NativeScaler()
 
     if args.dataset == 'chestxray':
@@ -388,6 +435,7 @@ def main(args):
             criterion = torch.nn.CrossEntropyLoss()
     elif args.dataset == 'chexpert':
         criterion = losses.CrossEntropyLoss()
+        criterion = torch.nn.BCEWithLogitsLoss()
     else:
         raise NotImplementedError
     # elif args.smoothing > 0.:
@@ -422,36 +470,45 @@ def main(args):
             log_writer=log_writer,
             args=args
         )
+        test_stats = evaluate_chestxray(data_loader_test, model, device, args)
+        print(f"Average AUC on the test set images: {test_stats['auc_avg']:.4f}")
+        new_max_auc = max(max_auc, test_stats['auc_avg'])
+        # max_auc = max(max_auc, test_stats['auc_avg'])
+        print(f'Max Average AUC: {new_max_auc:.4f}', {new_max_auc})
+
+        if args.dataset == 'covidx':
+            print(f"Accuracy of the network on the {len(data_loader_test)} test images: {test_stats['acc1']:.1f}%")
+            max_accuracy = max(max_accuracy, test_stats["acc1"])
+            print(f'Max accuracy: {max_accuracy:.2f}%')
+
+        if log_writer is not None:
+            log_writer.add_scalar('perf/auc_avg', test_stats['auc_avg'], epoch)
+            log_writer.add_scalar('perf/test_loss', test_stats['loss'], epoch)
+
+        log_stats = {**{f'train_{k}': v for k, v in train_stats.items()},
+                        **{f'test_{k}': v for k, v in test_stats.items()},
+                        'epoch': epoch,
+                        'n_parameters': n_parameters}
+
+        if args.output_dir and misc.is_main_process():
+            if log_writer is not None:
+                log_writer.flush()
+            with open(os.path.join(args.output_dir, "log.txt"), mode="a", encoding="utf-8") as f:
+                f.write(json.dumps(log_stats) + "\n")
+
+        if args.output_dir and new_max_auc > max_auc:
+            misc.save_model(
+                args=args, model=model, model_without_ddp=model_without_ddp, optimizer=optimizer,
+                loss_scaler=loss_scaler, epoch='best')
+        
+        max_auc = new_max_auc
 
         if args.output_dir and (epoch % args.eval_interval == 0 or epoch + 1 == args.epochs):
             misc.save_model(
                 args=args, model=model, model_without_ddp=model_without_ddp, optimizer=optimizer,
                 loss_scaler=loss_scaler, epoch=epoch)
 
-            test_stats = evaluate_chestxray(data_loader_test, model, device, args)
-            print(f"Average AUC on the test set images: {test_stats['auc_avg']:.4f}")
-            max_auc = max(max_auc, test_stats['auc_avg'])
-            print(f'Max Average AUC: {max_auc:.4f}', {max_auc})
-
-            if args.dataset == 'covidx':
-                print(f"Accuracy of the network on the {len(data_loader_test)} test images: {test_stats['acc1']:.1f}%")
-                max_accuracy = max(max_accuracy, test_stats["acc1"])
-                print(f'Max accuracy: {max_accuracy:.2f}%')
-
-            if log_writer is not None:
-                log_writer.add_scalar('perf/auc_avg', test_stats['auc_avg'], epoch)
-                log_writer.add_scalar('perf/test_loss', test_stats['loss'], epoch)
-
-            log_stats = {**{f'train_{k}': v for k, v in train_stats.items()},
-                            **{f'test_{k}': v for k, v in test_stats.items()},
-                            'epoch': epoch,
-                            'n_parameters': n_parameters}
-
-            if args.output_dir and misc.is_main_process():
-                if log_writer is not None:
-                    log_writer.flush()
-                with open(os.path.join(args.output_dir, "log.txt"), mode="a", encoding="utf-8") as f:
-                    f.write(json.dumps(log_stats) + "\n")
+            
 
     total_time = time.time() - start_time
     total_time_str = str(datetime.timedelta(seconds=int(total_time)))
