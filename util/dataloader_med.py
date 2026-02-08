@@ -237,15 +237,19 @@ class Covidx(torch.utils.data.Dataset):
         self.data_dir = data_dir
         self.phase = phase
 
-        self.classes = ['normal', 'positive', 'pneumonia', 'COVID-19']
+        # self.classes = ['normal', 'positive', 'pneumonia', 'COVID-19']
+        self.classes = ['negative', 'positive']
+
         self.class2label = {c: i for i, c in enumerate(self.classes)}
 
         # collect training/testing files
         if phase == 'train':
-            with open(os.path.join(data_dir, 'train_COVIDx9A.txt'), 'r') as f:
+            # with open(os.path.join(data_dir, 'train_COVIDx9A.txt'), 'r') as f:
+            with open(os.path.join(data_dir, 'train.txt'), 'r') as f:
                 lines = f.readlines()
         elif phase == 'test':
-            with open(os.path.join(data_dir, 'test_COVIDx9A.txt'), 'r') as f:
+            # with open(os.path.join(data_dir, 'test_COVIDx9A.txt'), 'r') as f:
+            with open(os.path.join(data_dir, 'test.txt'), 'r') as f:
                 lines = f.readlines()
         lines = [line.strip() for line in lines]
         self.datalist = list()

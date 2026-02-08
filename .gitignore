@@ -2,3 +2,5 @@ data_splits
 train_outputs
 models
 logs
+diff_images
+reconstruction.ipynb

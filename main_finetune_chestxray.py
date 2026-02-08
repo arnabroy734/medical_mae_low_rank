@@ -344,8 +344,13 @@ def main(args):
             # interpolate position embedding
             interpolate_pos_embed(model, checkpoint_model)
 
+            # if args.overparam and args.depth > 1:
+            #     overparam_head(model, args=args)
+
             # load pre-trained model
-            msg = model.load_state_dict(checkpoint_model, strict=False)
+            # msg = model.load_state_dict(checkpoint_model, strict=False)
+            msg = model.load_state_dict(state_dict, strict=False)
+
             print(msg)
 
 
